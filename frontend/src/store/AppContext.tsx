@@ -23,7 +23,7 @@ import type {
   User,
 } from '@/types'
 
-const STORAGE_KEY = 'interviewai.state.v1'
+const STORAGE_KEY = 'interviewai.state.v2'
 
 interface PersistedState {
   user: User
