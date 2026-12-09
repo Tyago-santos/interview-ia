@@ -25,7 +25,10 @@ const resumeAnalysisSchema = z.object({
       role: z.string(),
       company: z.string(),
       period: z.string(),
-      location: z.string().optional(),
+      location: z
+        .string()
+        .nullish()
+        .transform((value) => value ?? undefined),
       highlights: z.array(z.string()),
     }),
   ),
