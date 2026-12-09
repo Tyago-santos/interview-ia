@@ -12,7 +12,8 @@ services:
     branch: main
     # O repositório é um monorepo: sem rootDir o build falha.
     rootDir: backend
-    buildCommand: npm ci && npm run build
+    # NODE_ENV=production faz o npm omitir devDependencies; o build precisa do tsc.
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /health
     envVars:
