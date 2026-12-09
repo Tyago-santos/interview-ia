@@ -31,7 +31,7 @@ class Settings:
             environment=os.getenv("ENV", os.getenv("ENVIRONMENT", "development")),
             internal_secret=os.getenv("INTERNAL_SECRET", "dev-internal-secret"),
             gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
-            gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
             gemini_base_url=os.getenv(
                 "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"
             ).rstrip("/"),

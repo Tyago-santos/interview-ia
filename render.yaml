@@ -72,4 +72,4 @@ services:
       # Sem GEMINI_API_KEY o serviço usa o fallback heurístico.
       # Para habilitar Gemini/Pinecone, adicione as chaves no dashboard do Render.
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
