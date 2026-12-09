@@ -58,7 +58,20 @@ const AppContext = createContext<AppContextValue | null>(null)
 
 function loadInitial(): PersistedState {
   if (typeof window === 'undefined') {
-    return { user: { id: 'u-1', name: 'Usuário', email: 'usuario@email.com', role: 'Desenvolvedor' }, authenticated: false, resumes: [], interviews: [] }
+    return {
+      user: {
+        id: 'u-1',
+        name: 'Usuário',
+        email: 'usuario@email.com',
+        headline: 'Desenvolvedor',
+        location: 'Brasil',
+        bio: '',
+        skills: [],
+      },
+      authenticated: false,
+      resumes: [],
+      interviews: [],
+    }
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
@@ -71,7 +84,20 @@ function loadInitial(): PersistedState {
   } catch {
     // estado corrompido: recomeça limpo
   }
-  return { user: { id: 'u-1', name: 'Usuário', email: 'usuario@email.com', role: 'Desenvolvedor' }, authenticated: false, resumes: [], interviews: [] }
+  return {
+    user: {
+      id: 'u-1',
+      name: 'Usuário',
+      email: 'usuario@email.com',
+      headline: 'Desenvolvedor',
+      location: 'Brasil',
+      bio: '',
+      skills: [],
+    },
+    authenticated: false,
+    resumes: [],
+    interviews: [],
+  }
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {

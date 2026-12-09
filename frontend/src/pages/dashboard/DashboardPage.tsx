@@ -20,22 +20,9 @@ import { Progress } from '@/components/ui/Progress'
 import { ScoreRing } from '@/components/ui/ScoreRing'
 import { Sparkline, ScoreChart } from '@/components/charts/ScoreChart'
 import { buttonStyles } from '@/components/ui/Button'
-import { recommendations } from '@/data/mock'
 import { useApp } from '@/store/AppContext'
 import { areaLabel, levelLabel, typeLabel } from '@/lib/constants'
 import { cn, formatShortDate, scoreTone } from '@/lib/utils'
-
-const recIcons = {
-  warn: Target,
-  brand: Wand2,
-  info: BookOpen,
-}
-
-const recTones = {
-  warn: 'border-warn/25 bg-warn/10 text-amber-300',
-  brand: 'border-brand/25 bg-brand/10 text-brand-soft',
-  info: 'border-accent/25 bg-accent/10 text-cyan-300',
-}
 
 export function DashboardPage() {
   const { user, interviews, resumes } = useApp()
@@ -59,7 +46,7 @@ export function DashboardPage() {
   const latestReport = completed[0]?.report
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'
-  const firstName = user.name.split(' ')[0]
+  const firstName = user.name ? user.name.split(' ')[0] : 'candidato'
 
   const profileCompletion = Math.min(
     100,
@@ -380,36 +367,6 @@ export function DashboardPage() {
             )}
           </Card>
 
-          <Card>
-            <CardHeader
-              title="Recomendações para você"
-              description="Baseadas no seu último relatório"
-              action={<Wand2 className="size-4 text-brand-soft" />}
-            />
-            <div className="mt-4 space-y-2.5">
-              {recommendations.map((rec) => {
-                const Icon = recIcons[rec.tone]
-                return (
-                  <div
-                    key={rec.id}
-                    className="group flex cursor-pointer gap-3 rounded-xl border border-transparent p-2.5 transition hover:border-line hover:bg-white/[0.025]"
-                  >
-                    <span className={cn('mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border', recTones[rec.tone])}>
-                      <Icon className="size-3.5" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-medium leading-snug text-slate-100">{rec.title}</p>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted">{rec.reason}</p>
-                      <p className="mt-1.5 flex items-center gap-1 text-[10px] text-muted/70">
-                        <Clock className="size-3" /> {rec.minutes} min · {rec.tag}
-                      </p>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </Card>
-
           <div className="relative overflow-hidden rounded-2xl border border-brand/25 bg-gradient-to-br from-brand/15 via-surface-2 to-surface p-5">
             <div className="glow -right-10 -top-10 size-40 bg-brand/30" />
             <div className="relative">
@@ -421,8 +378,7 @@ export function DashboardPage() {
                 </div>
               </div>
               <p className="mt-3 text-[12.5px] leading-relaxed text-slate-300">
-                “Li seu currículo e a vaga. Quer treinar uma entrevista focada em{' '}
-                {primaryResume?.analysis?.skills[1] ?? 'suas experiências'}?”
+                “{primaryResume?.analysis?.skills?.length ? `Li seu currículo. Quer treinar uma entrevista focada em ${primaryResume.analysis.skills[0]}?` : 'Envie seu currículo para começarmos a treinar juntos.'}”
               </p>
               <Link to="/interviews/new" className={buttonStyles('soft', 'sm', 'mt-3.5 w-full')}>
                 Começar com a Ava <ArrowRight className="size-3.5" />
