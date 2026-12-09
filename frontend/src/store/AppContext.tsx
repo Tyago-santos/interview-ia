@@ -58,7 +58,7 @@ const AppContext = createContext<AppContextValue | null>(null)
 
 function loadInitial(): PersistedState {
   if (typeof window === 'undefined') {
-    return { user: demoUser, authenticated: false, resumes: demoResumes, interviews: demoInterviews }
+    return { user: { id: 'u-1', name: 'Usuário', email: 'usuario@email.com', role: 'Desenvolvedor' }, authenticated: false, resumes: [], interviews: [] }
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
@@ -69,9 +69,9 @@ function loadInitial(): PersistedState {
       }
     }
   } catch {
-    // estado corrompido: recomeça com os dados de demonstração
+    // estado corrompido: recomeça limpo
   }
-  return { user: demoUser, authenticated: false, resumes: demoResumes, interviews: demoInterviews }
+  return { user: { id: 'u-1', name: 'Usuário', email: 'usuario@email.com', role: 'Desenvolvedor' }, authenticated: false, resumes: [], interviews: [] }
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -107,10 +107,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({
       ...prev,
       authenticated: true,
-      user:
-        email.trim().toLowerCase() === demoUser.email
-          ? { ...demoUser, ...prev.user, email: demoUser.email }
-          : prev.user,
+      user: {
+        ...prev.user,
+        email: email,
+        name: email.split('@')[0] || 'Usuário',
+      },
     }))
   }, [])
 
