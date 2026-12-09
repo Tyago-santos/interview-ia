@@ -96,7 +96,10 @@ type UseSpeechRecognitionOptions = {
   onTranscript: (text: string) => void
 }
 
-export function useSpeechRecognition({ lang = 'pt-BR', onTranscript }: UseSpeechRecognitionOptions) {
+export function useSpeechRecognition({
+  lang = 'pt-BR',
+  onTranscript,
+}: UseSpeechRecognitionOptions) {
   const [supported] = useState(() => getSpeechRecognitionCtor() !== null)
   const [listening, setListening] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -129,7 +132,11 @@ export function useSpeechRecognition({ lang = 'pt-BR', onTranscript }: UseSpeech
     recognition.onresult = (event) => {
       if (ignoreResultsRef.current) return
       let transcript = ''
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+      for (
+        let index = event.resultIndex;
+        index < event.results.length;
+        index += 1
+      ) {
         const result = event.results[index]
         if (result?.isFinal) transcript += result[0]?.transcript ?? ''
       }
@@ -152,11 +159,45 @@ export function useSpeechRecognition({ lang = 'pt-BR', onTranscript }: UseSpeech
     }
   }, [lang, supported])
 
-  const start = useCallback(() => {
+  const start = useCallback(async () => {
     const recognition = recognitionRef.current
     if (!recognition) return
+
     ignoreResultsRef.current = false
     setError(null)
+
+    if (navigator.mediaDevices?.getUserMedia) {
+      let stream: MediaStream | null = null
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+        })
+      } catch (error) {
+        setListening(false)
+        setError(
+          error instanceof DOMException
+            ? error.name === 'NotAllowedError'
+              ? 'Permita o acesso ao microfone no navegador para responder falando.'
+              : error.name === 'NotFoundError' ||
+                  error.name === 'DevicesNotFoundError'
+                ? 'Nenhum microfone foi encontrado. Conecte ou habilite um dispositivo e tente novamente.'
+                : error.name === 'NotReadableError' ||
+                    error.name === 'TrackStartError'
+                  ? 'O microfone está ocupado por outro aplicativo. Feche-o e tente novamente.'
+                  : error.name === 'SecurityError'
+                    ? 'O acesso ao microfone precisa de uma conexão segura (HTTPS) e permissão do navegador.'
+                    : 'Não foi possível acessar o microfone. Verifique as configurações do navegador e tente novamente.'
+            : 'Não foi possível acessar o microfone. Verifique as configurações do navegador e tente novamente.',
+        )
+        return
+      } finally {
+        stream?.getTracks().forEach((track) => track.stop())
+      }
+    }
+
     try {
       recognition.start()
     } catch {
@@ -192,7 +233,16 @@ export function useSpeechRecognition({ lang = 'pt-BR', onTranscript }: UseSpeech
 
   const clearError = useCallback(() => setError(null), [])
 
-  return { supported, listening, error, start, stop, abort, toggle, clearError }
+  return {
+    supported,
+    listening,
+    error,
+    start,
+    stop,
+    abort,
+    toggle,
+    clearError,
+  }
 }
 
 export function useSpeechSynthesis(lang = 'pt-BR') {
@@ -266,7 +316,10 @@ type UseQuestionAudioOptions = {
   fallback?: (text: string) => boolean
 }
 
-export function useQuestionAudio({ interviewId, fallback }: UseQuestionAudioOptions) {
+export function useQuestionAudio({
+  interviewId,
+  fallback,
+}: UseQuestionAudioOptions) {
   const [loading, setLoading] = useState(false)
   const [speaking, setSpeaking] = useState(false)
   const [blocked, setBlocked] = useState(false)
@@ -321,7 +374,9 @@ export function useQuestionAudio({ interviewId, fallback }: UseQuestionAudioOpti
 
       if (USE_MOCKS || !interviewId) {
         if (fallback?.(content)) return true
-        setError('A voz não está disponível neste navegador. Você pode responder por texto.')
+        setError(
+          'A voz não está disponível neste navegador. Você pode responder por texto.',
+        )
         return false
       }
 
@@ -331,16 +386,19 @@ export function useQuestionAudio({ interviewId, fallback }: UseQuestionAudioOpti
         setLoading(true)
         try {
           const blob = await backend.speakQuestion(interviewId)
-          if (!mountedRef.current || requestRef.current !== requestId) return false
+          if (!mountedRef.current || requestRef.current !== requestId)
+            return false
           url = URL.createObjectURL(blob)
           cacheRef.current.set(key, url)
         } catch (requestError) {
-          if (!mountedRef.current || requestRef.current !== requestId) return false
+          if (!mountedRef.current || requestRef.current !== requestId)
+            return false
           const usedFallback = fallback?.(content) ?? false
           if (!usedFallback) setError(describeError(requestError))
           return false
         } finally {
-          if (mountedRef.current && requestRef.current === requestId) setLoading(false)
+          if (mountedRef.current && requestRef.current === requestId)
+            setLoading(false)
         }
       }
 
@@ -362,14 +420,18 @@ export function useQuestionAudio({ interviewId, fallback }: UseQuestionAudioOpti
 
       try {
         await audio.play()
-        if (!mountedRef.current || requestRef.current !== requestId) return false
+        if (!mountedRef.current || requestRef.current !== requestId)
+          return false
         setSpeaking(true)
         return true
       } catch (playError) {
-        if (!mountedRef.current || requestRef.current !== requestId) return false
+        if (!mountedRef.current || requestRef.current !== requestId)
+          return false
         if ((playError as Error).name === 'NotAllowedError') {
           setBlocked(true)
-          setError('O navegador bloqueou o áudio. Clique em “Ouvir pergunta” para liberar o som.')
+          setError(
+            'O navegador bloqueou o áudio. Clique em “Ouvir pergunta” para liberar o som.',
+          )
         } else {
           setError('Não foi possível reproduzir o áudio da pergunta.')
         }
