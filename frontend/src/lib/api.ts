@@ -15,7 +15,9 @@
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 const AI_URL = (import.meta.env.VITE_AI_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
-export const USE_MOCKS = (import.meta.env.VITE_USE_MOCKS as string | undefined) !== 'false'
+// Por padrão usa a API real. Mocks só quando VITE_USE_MOCKS=true (explícito),
+// para evitar que dados de demonstração mascarem falhas de persistência.
+export const USE_MOCKS = (import.meta.env.VITE_USE_MOCKS as string | undefined) === 'true'
 
 let accessToken: string | null = null
 
@@ -90,15 +92,36 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     request<T>(API_URL, path, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
   delete: <T>(path: string) => request<T>(API_URL, path, { method: 'DELETE' }),
-  upload: async <T>(path: string, formData: FormData) => {
-    const response = await fetch(`${API_URL}${path}`, {
-      method: 'POST',
-      body: formData,
-      credentials: 'include',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-    })
-    if (!response.ok) throw new ApiError('Falha no upload do arquivo.', response.status)
-    return (await response.json()) as T
+  upload: async <T>(path: string, formData: FormData, timeoutMs = 30_000) => {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const response = await fetch(`${API_URL}${path}`, {
+        method: 'POST',
+        body: formData,
+        credentials: 'include',
+        signal: controller.signal,
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      })
+      if (!response.ok) {
+        let details: unknown
+        try {
+          details = await response.json()
+        } catch {
+          details = await response.text().catch(() => undefined)
+        }
+        throw new ApiError('Falha no upload do arquivo.', response.status, details)
+      }
+      return (await response.json()) as T
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+      if ((error as Error).name === 'AbortError') {
+        throw new ApiError('O envio demorou demais. Tente novamente.', 408)
+      }
+      throw new ApiError('Falha de conexão com o servidor.', 0, error)
+    } finally {
+      clearTimeout(timeout)
+    }
   },
 }
 

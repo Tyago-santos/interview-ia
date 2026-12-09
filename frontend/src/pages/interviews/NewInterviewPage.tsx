@@ -55,7 +55,7 @@ const stepLabels = ['Área', 'Nível', 'Formato', 'Vaga']
 export function NewInterviewPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const { resumes, createInterview } = useApp()
+  const { resumes, createInterview, toast } = useApp()
   const primary = resumes.find((resume) => resume.id === searchParams.get('resumeId')) ?? resumes.find((r) => r.isPrimary) ?? resumes[0]
 
   const [step, setStep] = useState(0)
@@ -74,12 +74,19 @@ export function NewInterviewPage() {
   const totalQuestions = QUESTIONS_BY_DURATION[config.duration]
   const selectedResume = resumes.find((resume) => resume.id === config.resumeId)
 
-  const start = () => {
+  const start = async () => {
     setLoading(true)
-    setTimeout(() => {
-      const id = createInterview(config)
+    try {
+      const id = await createInterview(config)
       navigate(`/interviews/${id}/room`)
-    }, 900)
+    } catch (error) {
+      setLoading(false)
+      toast({
+        title: 'Não foi possível iniciar a entrevista',
+        description: error instanceof Error ? error.message : 'Tente novamente.',
+        tone: 'error',
+      })
+    }
   }
 
   return (

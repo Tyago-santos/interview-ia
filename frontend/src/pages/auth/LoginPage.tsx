@@ -5,6 +5,7 @@ import { AuthLayout } from '@/components/layout/AuthLayout'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Form'
 import { LinkedinIcon } from '@/components/ui/BrandIcons'
+import { USE_MOCKS } from '@/lib/api'
 import { useApp } from '@/store/AppContext'
 
 export function LoginPage() {
@@ -20,7 +21,7 @@ export function LoginPage() {
 
   if (authenticated) return <Navigate to="/" replace />
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     const next: typeof errors = {}
     if (!/^\S+@\S+\.\S+$/.test(email)) next.email = 'Informe um e-mail válido.'
@@ -29,20 +30,26 @@ export function LoginPage() {
     if (Object.keys(next).length > 0) return
 
     setLoading(true)
-    setTimeout(() => {
-      login(email)
-      toast({ title: 'Bem-vindo de volta!', description: 'Sua preparação continua de onde parou.', tone: 'success' })
-      navigate('/')
-    }, 650)
+    const result = await login(email, password)
+    if (!result.ok) {
+      setLoading(false)
+      toast({ title: 'Não foi possível entrar', description: result.error, tone: 'error' })
+      return
+    }
+    toast({ title: 'Bem-vindo de volta!', description: 'Sua preparação continua de onde parou.', tone: 'success' })
+    navigate('/')
   }
 
-  const demoLogin = () => {
+  const demoLogin = async () => {
     setLoading(true)
-    setTimeout(() => {
-      login('lucas.almeida@email.com')
-      toast({ title: 'Conta de demonstração carregada', tone: 'success' })
-      navigate('/')
-    }, 450)
+    const result = await login('lucas.almeida@email.com', 'demo1234')
+    setLoading(false)
+    if (!result.ok) {
+      toast({ title: 'Conta de demonstração indisponível', description: result.error, tone: 'error' })
+      return
+    }
+    toast({ title: 'Conta de demonstração carregada', tone: 'success' })
+    navigate('/')
   }
 
   return (
@@ -162,21 +169,23 @@ export function LoginPage() {
           </Button>
         </div>
 
-        <button
-          onClick={demoLogin}
-          className="group mt-4 flex w-full items-center justify-between gap-3 rounded-xl border border-dashed border-brand/30 bg-brand/[0.06] px-3.5 py-2.5 text-left transition hover:border-brand/50 hover:bg-brand/10"
-        >
-          <span className="flex items-center gap-2.5">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-brand/15 text-brand-soft">
-              <Sparkles className="size-3.5" />
+        {USE_MOCKS && (
+          <button
+            onClick={demoLogin}
+            className="group mt-4 flex w-full items-center justify-between gap-3 rounded-xl border border-dashed border-brand/30 bg-brand/[0.06] px-3.5 py-2.5 text-left transition hover:border-brand/50 hover:bg-brand/10"
+          >
+            <span className="flex items-center gap-2.5">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-brand/15 text-brand-soft">
+                <Sparkles className="size-3.5" />
+              </span>
+              <span>
+                <span className="block text-[12px] font-medium text-slate-200">Explorar conta de demonstração</span>
+                <span className="block text-[10.5px] text-muted">Currículo, histórico e relatório prontos</span>
+              </span>
             </span>
-            <span>
-              <span className="block text-[12px] font-medium text-slate-200">Explorar conta de demonstração</span>
-              <span className="block text-[10.5px] text-muted">Currículo, histórico e relatório prontos</span>
-            </span>
-          </span>
-          <span className="text-[11px] font-medium text-brand-soft transition group-hover:text-white">Entrar →</span>
-        </button>
+            <span className="text-[11px] font-medium text-brand-soft transition group-hover:text-white">Entrar →</span>
+          </button>
+        )}
 
         <p className="mt-7 text-center text-[13px] text-muted">
           Ainda não tem uma conta?{' '}

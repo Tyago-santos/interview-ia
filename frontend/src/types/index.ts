@@ -64,6 +64,7 @@ export interface Resume {
   status: ResumeStatus
   isPrimary?: boolean
   analysis?: ResumeAnalysis
+  error?: string
 }
 
 export interface ChatMessage {

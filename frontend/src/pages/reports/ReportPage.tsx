@@ -15,7 +15,7 @@ import {
   TrendingUp,
   Trophy,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Badge } from '@/components/ui/Badge'
 import { Button, buttonStyles } from '@/components/ui/Button'
@@ -29,10 +29,34 @@ import { cn, formatDate, scoreTone } from '@/lib/utils'
 
 export function ReportPage() {
   const { id } = useParams()
-  const { getInterview } = useApp()
+  const { getInterview, loadInterview } = useApp()
   const interview = id ? getInterview(id) : undefined
   const report = interview?.report
   const [openEvaluation, setOpenEvaluation] = useState<number | null>(0)
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!id || interview?.report) return
+    let active = true
+    setLoading(true)
+    void loadInterview(id).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [id, interview?.report, loadInterview])
+
+  if (loading && (!interview || !report)) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-muted">
+          <div className="size-8 animate-spin rounded-full border-2 border-line-strong border-t-brand" />
+          <p className="text-[12px]">Carregando relatório…</p>
+        </div>
+      </div>
+    )
+  }
 
   if (!interview || !report) {
     return (

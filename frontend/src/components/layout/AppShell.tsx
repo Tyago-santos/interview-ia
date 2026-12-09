@@ -6,7 +6,7 @@ import { Logo } from '@/components/ui/Logo'
 import { useApp } from '@/store/AppContext'
 
 export function AppShell() {
-  const { authenticated } = useApp()
+  const { authenticated, ready } = useApp()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const location = useLocation()
 
@@ -14,6 +14,17 @@ export function AppShell() {
     window.scrollTo({ top: 0, behavior: 'instant' })
     setSidebarOpen(false)
   }, [location.pathname])
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-muted">
+          <div className="size-8 animate-spin rounded-full border-2 border-line-strong border-t-brand" />
+          <p className="text-[12px]">Restaurando sessão…</p>
+        </div>
+      </div>
+    )
+  }
 
   if (!authenticated) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />

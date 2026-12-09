@@ -37,21 +37,50 @@ const processingSteps = [
   { label: 'Identificando informações', detail: 'Experiências, formação e competências', threshold: 2.2 },
   { label: 'Gerando embeddings', detail: 'Vetores semânticos dos trechos do currículo', threshold: 3.6 },
   { label: 'Indexando no Pinecone', detail: 'Metadados vinculados ao seu usuário', threshold: 4.8 },
-  { label: 'Montando análise estruturada', detail: 'Salvando resultado no banco de dados', threshold: 5.8 },
+  { label: 'Montando análise estruturada', detail: 'Consolidando competências, experiências e lacunas', threshold: 5.8 },
 ]
 
 export function ResumeAnalysisPage() {
   const { id } = useParams()
-  const { resumes, toast } = useApp()
+  const { resumes, toast, refreshResume } = useApp()
   const resume = resumes.find((item) => item.id === id)
+
+  // Busca o currículo ao abrir a URL direta e acompanha o processamento assíncrono.
+  useEffect(() => {
+    if (!id) return
+    if (resume && (resume.status === 'processed' || resume.status === 'failed')) return
+
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      await refreshResume(id)
+      if (!cancelled) timer = setTimeout(poll, 2500)
+    }
+    void poll()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [id, resume?.status, refreshResume])
 
   if (!resume) {
     return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-muted">
+          <div className="size-8 animate-spin rounded-full border-2 border-line-strong border-t-brand" />
+          <p className="text-[12px]">Carregando currículo…</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (resume.status === 'failed') {
+    return (
       <Card>
         <EmptyState
-          icon={FileText}
-          title="Currículo não encontrado"
-          description="Ele pode ter sido removido. Envie um novo arquivo para continuar."
+          icon={AlertTriangle}
+          title="Não foi possível analisar este currículo"
+          description={resume.error ?? 'Envie o arquivo novamente para tentar de novo.'}
           action={
             <Link to="/resumes" className={buttonStyles('primary', 'sm')}>
               Voltar para currículos

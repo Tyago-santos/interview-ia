@@ -10,6 +10,12 @@ import {
   type ReactNode,
 } from 'react'
 import { demoInterviews, demoResumes, demoUser } from '@/data/mock'
+import { USE_MOCKS } from '@/lib/api'
+import {
+  backend,
+  describeError,
+  summaryToInterview,
+} from '@/lib/backend'
 import {
   answerInterview,
   finishInterviewEarly,
@@ -32,47 +38,63 @@ interface PersistedState {
   interviews: Interview[]
 }
 
+export interface ActionResult {
+  ok: boolean
+  error?: string
+  id?: string
+}
+
 interface AppContextValue {
   user: User
   authenticated: boolean
+  /** false enquanto a sessão real está sendo restaurada via cookie de refresh. */
+  ready: boolean
   resumes: Resume[]
   interviews: Interview[]
   toasts: Toast[]
-  login: (email: string) => void
-  register: (data: { name: string; email: string }) => void
-  logout: () => void
-  updateUser: (patch: Partial<User>) => void
-  addResume: (file: File) => { ok: boolean; error?: string; id?: string }
-  deleteResume: (id: string) => void
-  setPrimaryResume: (id: string) => void
-  createInterview: (config: InterviewConfig) => string
-  sendAnswer: (interviewId: string, text: string) => void
-  endInterview: (interviewId: string) => void
-  deleteInterview: (id: string) => void
+  login: (email: string, password: string) => Promise<ActionResult>
+  register: (data: { name: string; email: string; password: string }) => Promise<ActionResult>
+  logout: () => Promise<void>
+  updateUser: (patch: Partial<User>) => Promise<ActionResult>
+  addResume: (file: File) => Promise<ActionResult>
+  deleteResume: (id: string) => Promise<void>
+  setPrimaryResume: (id: string) => Promise<void>
+  createInterview: (config: InterviewConfig) => Promise<string>
+  sendAnswer: (interviewId: string, text: string) => Promise<void>
+  endInterview: (interviewId: string) => Promise<boolean>
+  deleteInterview: (id: string) => Promise<void>
   getInterview: (id: string) => Interview | undefined
+  loadInterview: (id: string) => Promise<Interview | undefined>
+  refreshResume: (id: string) => Promise<void>
   getResume: (id?: string) => Resume | undefined
   toast: (toast: Omit<Toast, 'id'>) => void
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
 
-function loadInitial(): PersistedState {
-  if (typeof window === 'undefined') {
-    return {
-      user: {
-        id: 'u-1',
-        name: 'Usuário',
-        email: 'usuario@email.com',
-        headline: 'Desenvolvedor',
-        location: 'Brasil',
-        bio: '',
-        skills: [],
-      },
-      authenticated: false,
-      resumes: [],
-      interviews: [],
-    }
+const emptyUser: User = {
+  id: '',
+  name: 'Usuário',
+  email: '',
+  headline: '',
+  location: '',
+  bio: '',
+  skills: [],
+}
+
+function blankState(): PersistedState {
+  return {
+    user: emptyUser,
+    authenticated: false,
+    resumes: [],
+    interviews: [],
   }
+}
+
+function loadInitial(): PersistedState {
+  // No modo real o estado começa vazio; a sessão é restaurada via /auth/refresh.
+  if (!USE_MOCKS) return blankState()
+  if (typeof window === 'undefined') return blankState()
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (raw) {
@@ -85,28 +107,22 @@ function loadInitial(): PersistedState {
     // estado corrompido: recomeça limpo
   }
   return {
-    user: {
-      id: 'u-1',
-      name: 'Usuário',
-      email: 'usuario@email.com',
-      headline: 'Desenvolvedor',
-      location: 'Brasil',
-      bio: '',
-      skills: [],
-    },
+    user: demoUser,
     authenticated: false,
-    resumes: [],
-    interviews: [],
+    resumes: demoResumes,
+    interviews: demoInterviews,
   }
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<PersistedState>(loadInitial)
+  const [ready, setReady] = useState(USE_MOCKS)
   const [toasts, setToasts] = useState<Toast[]>([])
   const toastSeq = useRef(0)
   const toastTimers = useRef<Array<ReturnType<typeof setTimeout>>>([])
 
   useEffect(() => {
+    if (!USE_MOCKS) return
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     } catch {
@@ -129,46 +145,170 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
-  const login = useCallback((email: string) => {
+  const loadRemoteData = useCallback(async () => {
+    const [resumes, summaries] = await Promise.all([
+      backend.listResumes(),
+      backend.listInterviews(),
+    ])
+
+    const interviews = summaries.map(summaryToInterview)
+    const inProgress = interviews.filter((interview) => interview.status === 'in_progress')
+    const detailed = await Promise.all(
+      inProgress.map(async (interview) => {
+        try {
+          return await backend.getInterview(interview.id)
+        } catch {
+          return interview
+        }
+      }),
+    )
+    const byId = new Map(detailed.map((interview) => [interview.id, interview]))
+
     setState((prev) => ({
       ...prev,
-      authenticated: true,
-      user: {
-        ...prev.user,
-        email: email,
-        name: email.split('@')[0] || 'Usuário',
-      },
+      resumes,
+      interviews: interviews.map((interview) => byId.get(interview.id) ?? interview),
     }))
   }, [])
 
-  const register = useCallback((data: { name: string; email: string }) => {
+  // Restaura a sessão a partir do refresh token (cookie httpOnly) no modo real.
+  useEffect(() => {
+    if (USE_MOCKS) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const session = await backend.refresh()
+        if (cancelled) return
+        setState((prev) => ({ ...prev, user: session.user, authenticated: true }))
+        await loadRemoteData()
+      } catch {
+        // sem sessão válida: segue para o login
+      } finally {
+        if (!cancelled) setReady(true)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [loadRemoteData])
+
+  const login = useCallback(
+    async (email: string, password: string): Promise<ActionResult> => {
+      if (USE_MOCKS) {
+        setState((prev) => ({
+          ...prev,
+          authenticated: true,
+          user: { ...prev.user, email, name: email.split('@')[0] || 'Usuário' },
+        }))
+        return { ok: true }
+      }
+      try {
+        const session = await backend.login(email, password)
+        setState((prev) => ({ ...prev, user: session.user, authenticated: true }))
+        await loadRemoteData()
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: describeError(error) }
+      }
+    },
+    [loadRemoteData],
+  )
+
+  const register = useCallback(
+    async (data: { name: string; email: string; password: string }): Promise<ActionResult> => {
+      if (USE_MOCKS) {
+        setState((prev) => ({
+          ...prev,
+          authenticated: true,
+          user: {
+            ...prev.user,
+            name: data.name,
+            email: data.email,
+            headline: 'Complete seu perfil profissional',
+            bio: '',
+            skills: [],
+          },
+        }))
+        return { ok: true }
+      }
+      try {
+        const session = await backend.register(data)
+        setState((prev) => ({
+          ...prev,
+          user: session.user,
+          authenticated: true,
+          resumes: [],
+          interviews: [],
+        }))
+        await loadRemoteData()
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: describeError(error) }
+      }
+    },
+    [loadRemoteData],
+  )
+
+  const logout = useCallback(async () => {
+    if (!USE_MOCKS) {
+      await backend.logout().catch(() => undefined)
+    }
     setState((prev) => ({
-      ...prev,
-      authenticated: true,
-      user: {
-        ...prev.user,
-        name: data.name,
-        email: data.email,
-        headline: 'Complete seu perfil profissional',
-        bio: '',
-        skills: [],
-      },
+      ...blankState(),
+      user: USE_MOCKS ? prev.user : emptyUser,
     }))
   }, [])
 
-  const logout = useCallback(() => {
-    setState((prev) => ({ ...prev, authenticated: false }))
-  }, [])
-
-  const updateUser = useCallback((patch: Partial<User>) => {
-    setState((prev) => ({ ...prev, user: { ...prev.user, ...patch } }))
-  }, [])
+  const updateUser = useCallback(
+    async (patch: Partial<User>): Promise<ActionResult> => {
+      if (USE_MOCKS) {
+        setState((prev) => ({ ...prev, user: { ...prev.user, ...patch } }))
+        return { ok: true }
+      }
+      try {
+        const user = await backend.updateProfile(patch)
+        setState((prev) => ({ ...prev, user }))
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: describeError(error) }
+      }
+    },
+    [],
+  )
 
   const addResume = useCallback(
-    (file: File) => {
+    async (file: File): Promise<ActionResult> => {
       const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
       if (!isPdf) return { ok: false, error: 'Envie um arquivo PDF válido.' }
-      if (file.size > 10 * 1024 * 1024) return { ok: false, error: 'O arquivo deve ter no máximo 10 MB.' }
+      if (file.size > 10 * 1024 * 1024) {
+        return { ok: false, error: 'O arquivo deve ter no máximo 10 MB.' }
+      }
+
+      if (!USE_MOCKS) {
+        try {
+          const resume = await backend.uploadResume(file, state.resumes.length > 0)
+          setState((prev) => ({
+            ...prev,
+            resumes: [resume, ...prev.resumes.filter((item) => item.id !== resume.id)],
+          }))
+          if (resume.status === 'processed') {
+            toast({
+              title: 'Currículo analisado',
+              description: 'A IA extraiu suas informações com sucesso.',
+              tone: 'success',
+            })
+          } else if (resume.status === 'failed') {
+            toast({
+              title: 'Análise falhou',
+              description: resume.error ?? 'Não foi possível analisar este currículo.',
+              tone: 'error',
+            })
+          }
+          return { ok: true, id: resume.id }
+        } catch (error) {
+          return { ok: false, error: describeError(error) }
+        }
+      }
 
       const id = `res-${Date.now()}`
       const primary = state.resumes.length === 0
@@ -182,35 +322,54 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       setState((prev) => ({ ...prev, resumes: [resume, ...prev.resumes] }))
 
-      const analysisSource = state.resumes.find((r) => r.analysis)?.analysis
-      setTimeout(() => {
-        setState((prev) => ({
-          ...prev,
-          resumes: prev.resumes.map((item) =>
-            item.id === id
-              ? {
+      const analysisSource = state.resumes.find((item) => item.analysis)?.analysis
+      await new Promise((resolve) => setTimeout(resolve, 900))
+      setState((prev) => ({
+        ...prev,
+        resumes: prev.resumes.map((item) =>
+          item.id === id
+            ? analysisSource
+              ? { ...item, status: 'processed', analysis: { ...analysisSource } }
+              : {
                   ...item,
-                  status: 'processed',
-                  analysis: analysisSource
-                    ? { ...analysisSource }
-                    : undefined,
+                  status: 'failed',
+                  error: 'Nenhuma análise de demonstração disponível.',
                 }
-              : item,
-          ),
-        }))
-        toast({ title: 'Currículo analisado', description: 'A IA extraiu suas informações com sucesso.', tone: 'success' })
-      }, 6500)
-
+            : item,
+        ),
+      }))
+      if (analysisSource) {
+        toast({
+          title: 'Currículo analisado',
+          description: 'A IA extraiu suas informações com sucesso.',
+          tone: 'success',
+        })
+      }
       return { ok: true, id }
     },
     [state.resumes, toast],
   )
 
   const deleteResume = useCallback(
-    (id: string) => {
+    async (id: string) => {
+      if (!USE_MOCKS) {
+        try {
+          await backend.deleteResume(id)
+          const resumes = await backend.listResumes()
+          setState((prev) => ({ ...prev, resumes }))
+          toast({
+            title: 'Currículo removido',
+            description: 'Arquivo e análise vinculados foram excluídos.',
+            tone: 'info',
+          })
+        } catch (error) {
+          toast({ title: 'Não foi possível remover', description: describeError(error), tone: 'error' })
+        }
+        return
+      }
       setState((prev) => {
-        const remaining = prev.resumes.filter((r) => r.id !== id)
-        if (remaining.length > 0 && !remaining.some((r) => r.isPrimary)) remaining[0].isPrimary = true
+        const remaining = prev.resumes.filter((item) => item.id !== id)
+        if (remaining.length > 0 && !remaining.some((item) => item.isPrimary)) remaining[0].isPrimary = true
         return { ...prev, resumes: remaining }
       })
       toast({ title: 'Currículo removido', description: 'Vetores e arquivo vinculados foram excluídos.', tone: 'info' })
@@ -219,10 +378,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const setPrimaryResume = useCallback(
-    (id: string) => {
+    async (id: string) => {
+      if (!USE_MOCKS) {
+        try {
+          await backend.setPrimaryResume(id)
+          const resumes = await backend.listResumes()
+          setState((prev) => ({ ...prev, resumes }))
+          toast({ title: 'Currículo principal atualizado', tone: 'success' })
+        } catch (error) {
+          toast({ title: 'Não foi possível atualizar', description: describeError(error), tone: 'error' })
+        }
+        return
+      }
       setState((prev) => ({
         ...prev,
-        resumes: prev.resumes.map((r) => ({ ...r, isPrimary: r.id === id })),
+        resumes: prev.resumes.map((item) => ({ ...item, isPrimary: item.id === id })),
       }))
       toast({ title: 'Currículo principal atualizado', tone: 'success' })
     },
@@ -230,8 +400,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const createInterview = useCallback(
-    (config: InterviewConfig) => {
-      const resume = state.resumes.find((r) => r.id === config.resumeId) ?? state.resumes.find((r) => r.isPrimary)
+    async (config: InterviewConfig): Promise<string> => {
+      if (!USE_MOCKS) {
+        try {
+          const interview = await backend.createInterview(config)
+          setState((prev) => ({
+            ...prev,
+            interviews: [interview, ...prev.interviews.filter((item) => item.id !== interview.id)],
+          }))
+          return interview.id
+        } catch (error) {
+          const message = describeError(error)
+          toast({ title: 'Não foi possível iniciar', description: message, tone: 'error' })
+          throw new Error(message)
+        }
+      }
+
+      const resume =
+        state.resumes.find((item) => item.id === config.resumeId) ??
+        state.resumes.find((item) => item.isPrimary)
       const interview = startInterview(config, {
         userName: state.user.name,
         resume: resume?.analysis,
@@ -239,44 +426,120 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setState((prev) => ({ ...prev, interviews: [interview, ...prev.interviews] }))
       return interview.id
     },
-    [state.resumes, state.user.name],
+    [state.resumes, state.user.name, toast],
   )
 
-  const sendAnswer = useCallback((interviewId: string, text: string) => {
-    setState((prev) => ({
-      ...prev,
-      interviews: prev.interviews.map((interview) =>
-        interview.id === interviewId ? answerInterview(interview, text) : interview,
-      ),
-    }))
-  }, [])
+  const sendAnswer = useCallback(
+    async (interviewId: string, text: string) => {
+      if (!USE_MOCKS) {
+        try {
+          const result = await backend.answerInterview(interviewId, text)
+          setState((prev) => ({
+            ...prev,
+            interviews: prev.interviews.map((interview) =>
+              interview.id === interviewId ? result.interview : interview,
+            ),
+          }))
+        } catch (error) {
+          toast({ title: 'Não foi possível enviar', description: describeError(error), tone: 'error' })
+        }
+        return
+      }
+      setState((prev) => ({
+        ...prev,
+        interviews: prev.interviews.map((interview) =>
+          interview.id === interviewId ? answerInterview(interview, text) : interview,
+        ),
+      }))
+    },
+    [toast],
+  )
 
-  const endInterview = useCallback((interviewId: string) => {
-    setState((prev) => ({
-      ...prev,
-      interviews: prev.interviews.map((interview) =>
-        interview.id === interviewId && interview.status === 'in_progress'
-          ? finishInterviewEarly(interview)
-          : interview,
-      ),
-    }))
-  }, [])
+  const endInterview = useCallback(
+    async (interviewId: string): Promise<boolean> => {
+      if (!USE_MOCKS) {
+        try {
+          const interview = await backend.finishInterview(interviewId)
+          setState((prev) => ({
+            ...prev,
+            interviews: prev.interviews.map((item) => (item.id === interviewId ? interview : item)),
+          }))
+          return true
+        } catch (error) {
+          toast({ title: 'Não foi possível encerrar', description: describeError(error), tone: 'error' })
+          return false
+        }
+      }
+      setState((prev) => ({
+        ...prev,
+        interviews: prev.interviews.map((interview) =>
+          interview.id === interviewId && interview.status === 'in_progress'
+            ? finishInterviewEarly(interview)
+            : interview,
+        ),
+      }))
+      return true
+    },
+    [toast],
+  )
 
   const deleteInterview = useCallback(
-    (id: string) => {
-      setState((prev) => ({ ...prev, interviews: prev.interviews.filter((i) => i.id !== id) }))
+    async (id: string) => {
+      if (!USE_MOCKS) {
+        try {
+          await backend.deleteInterview(id)
+        } catch (error) {
+          toast({ title: 'Não foi possível excluir', description: describeError(error), tone: 'error' })
+          return
+        }
+      }
+      setState((prev) => ({ ...prev, interviews: prev.interviews.filter((item) => item.id !== id) }))
       toast({ title: 'Entrevista excluída', tone: 'info' })
     },
     [toast],
   )
 
   const getInterview = useCallback(
-    (id: string) => state.interviews.find((i) => i.id === id),
+    (id: string) => state.interviews.find((interview) => interview.id === id),
     [state.interviews],
   )
 
+  const loadInterview = useCallback(async (id: string): Promise<Interview | undefined> => {
+    if (USE_MOCKS) return state.interviews.find((interview) => interview.id === id)
+    try {
+      const interview = await backend.getInterview(id)
+      setState((prev) => ({
+        ...prev,
+        interviews: prev.interviews.some((item) => item.id === id)
+          ? prev.interviews.map((item) => (item.id === id ? interview : item))
+          : [interview, ...prev.interviews],
+      }))
+      return interview
+    } catch {
+      return state.interviews.find((interview) => interview.id === id)
+    }
+  }, [state.interviews])
+
+  const refreshResume = useCallback(async (id: string) => {
+    if (USE_MOCKS) return
+    try {
+      const resume = await backend.getResume(id)
+      setState((prev) => ({
+        ...prev,
+        resumes: prev.resumes.some((item) => item.id === id)
+          ? prev.resumes.map((item) => (item.id === id ? resume : item))
+          : [resume, ...prev.resumes],
+      }))
+    } catch {
+      // mantém o estado atual
+    }
+  }, [])
+
   const getResume = useCallback(
-    (id?: string) => state.resumes.find((r) => r.id === id) ?? state.resumes.find((r) => r.isPrimary),
+    (id?: string) =>
+      state.resumes.find((resume) => resume.id === id) ??
+      state.resumes.find((resume) => resume.isPrimary) ??
+      state.resumes[0],
     [state.resumes],
   )
 
@@ -284,6 +547,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       user: state.user,
       authenticated: state.authenticated,
+      ready,
       resumes: state.resumes,
       interviews: state.interviews,
       toasts,
@@ -299,11 +563,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       endInterview,
       deleteInterview,
       getInterview,
+      loadInterview,
+      refreshResume,
       getResume,
       toast,
     }),
     [
       state,
+      ready,
       toasts,
       login,
       register,
@@ -317,6 +584,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       endInterview,
       deleteInterview,
       getInterview,
+      loadInterview,
+      refreshResume,
       getResume,
       toast,
     ],

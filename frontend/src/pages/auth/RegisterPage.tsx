@@ -43,7 +43,7 @@ export function RegisterPage() {
     { label: 'Forte', color: 'bg-cyan-400' },
   ][strength]
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     const next: Record<string, string> = {}
     if (name.trim().length < 3) next.name = 'Informe seu nome completo.'
@@ -54,15 +54,18 @@ export function RegisterPage() {
     if (Object.keys(next).length > 0) return
 
     setLoading(true)
-    setTimeout(() => {
-      register({ name: name.trim(), email })
-      toast({
-        title: 'Conta criada com sucesso',
-        description: 'Agora envie seu currículo para começar.',
-        tone: 'success',
-      })
-      navigate('/')
-    }, 750)
+    const result = await register({ name: name.trim(), email, password })
+    if (!result.ok) {
+      setLoading(false)
+      toast({ title: 'Não foi possível criar a conta', description: result.error, tone: 'error' })
+      return
+    }
+    toast({
+      title: 'Conta criada com sucesso',
+      description: 'Agora envie seu currículo para começar.',
+      tone: 'success',
+    })
+    navigate('/')
   }
 
   return (

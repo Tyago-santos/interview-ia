@@ -62,17 +62,19 @@ export function ProfilePage() {
     setSkillInput('')
   }
 
-  const save = () => {
+  const save = async () => {
     if (draft.name.trim().length < 3) {
       toast({ title: 'Nome inválido', description: 'Informe seu nome completo.', tone: 'error' })
       return
     }
     setSaving(true)
-    setTimeout(() => {
-      updateUser(draft)
-      setSaving(false)
-      toast({ title: 'Perfil atualizado', description: 'As próximas entrevistas usarão as novas informações.', tone: 'success' })
-    }, 650)
+    const result = await updateUser(draft)
+    setSaving(false)
+    if (!result.ok) {
+      toast({ title: 'Não foi possível salvar', description: result.error, tone: 'error' })
+      return
+    }
+    toast({ title: 'Perfil atualizado', description: 'As próximas entrevistas usarão as novas informações.', tone: 'success' })
   }
 
   return (

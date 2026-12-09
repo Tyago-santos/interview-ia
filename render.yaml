@@ -10,18 +10,46 @@ services:
     runtime: node
     repo: https://github.com/Tyago-santos/interview-ia
     branch: main
+    # O repositório é um monorepo: sem rootDir o build falha.
     rootDir: backend
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     startCommand: npm start
+    healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 10000
       - key: DATABASE_URL
         fromDatabase:
           name: interviewai-db
           property: connectionString
+      # Render Postgres aceita conexão interna sem SSL.
+      - key: DATABASE_SSL
+        value: "false"
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ACCESS_TOKEN_TTL
+        value: "900"
+      - key: REFRESH_TOKEN_TTL
+        value: "2592000"
+      # URL pública do serviço de IA, ex.:
+      # https://interviewai-ai-service.onrender.com
+      - key: AI_SERVICE_URL
+        sync: false
+      # Mesmo valor configurado em INTERNAL_SECRET no serviço de IA.
+      - key: AI_INTERNAL_SECRET
+        sync: false
+      # Domínio do frontend na Vercel, ex.: https://interview-ia.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+      # Cookies cross-site (Vercel -> Render) exigem Secure + SameSite=None.
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: "none"
+      - key: LOG_LEVEL
+        value: info
 
   - type: web
     name: interviewai-ai-service
@@ -31,8 +59,16 @@ services:
     rootDir: ai-service
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.0
-      - key: PORT
-        value: 10000
+        value: "3.12.0"
+      - key: ENV
+        value: production
+      # Mesmo valor configurado em AI_INTERNAL_SECRET no backend.
+      - key: INTERNAL_SECRET
+        sync: false
+      # Sem GEMINI_API_KEY o serviço usa o fallback heurístico.
+      # Para habilitar Gemini/Pinecone, adicione as chaves no dashboard do Render.
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash

@@ -43,7 +43,7 @@ const questionSchema = z.object({
   type: z.enum(['technical', 'behavioral']),
   difficulty: z.string(),
   keywords: z.array(z.string()).default([]),
-  followUp: z.string().optional(),
+  followUp: z.string().nullish(),
 })
 
 const evaluationSchema = z.object({
@@ -89,7 +89,7 @@ function normalizePlan(plan: z.infer<typeof questionSchema>): QuestionPlan {
     type: plan.type,
     difficulty: plan.difficulty,
     keywords: plan.keywords,
-    followUp: plan.followUp,
+    followUp: plan.followUp ?? undefined,
   }
 }
 

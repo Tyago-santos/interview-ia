@@ -38,7 +38,7 @@ const tips = {
 export function InterviewRoomPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { getInterview, sendAnswer, endInterview, user, resumes } = useApp()
+  const { getInterview, loadInterview, sendAnswer, endInterview, user, resumes } = useApp()
   const interview = id ? getInterview(id) : undefined
   const [input, setInput] = useState('')
   const [pending, setPending] = useState(false)
@@ -68,16 +68,18 @@ export function InterviewRoomPage() {
   }, [interview?.messages.length, pending, optimistic])
 
   useEffect(() => {
-    if (!generating) return
-    const stepTimer = setInterval(() => setGenerationStep((step) => Math.min(step + 1, 3)), 550)
-    const doneTimer = setTimeout(() => {
-      if (id) navigate(`/interviews/${id}/report`)
-    }, 2400)
-    return () => {
-      clearInterval(stepTimer)
-      clearTimeout(doneTimer)
+    if (!id) return
+    if (!interview || interview.plan.length === 0) {
+      void loadInterview(id)
     }
-  }, [generating, id, navigate])
+  }, [id, interview, loadInterview])
+
+  useEffect(() => {
+    if (!generating) return
+    setGenerationStep(0)
+    const timer = setInterval(() => setGenerationStep((step) => Math.min(step + 1, 3)), 550)
+    return () => clearInterval(timer)
+  }, [generating])
 
   const topics = useMemo(() => {
     if (!interview) return []
@@ -103,29 +105,31 @@ export function InterviewRoomPage() {
     )
   }
 
-  const finish = () => {
+  const finish = async () => {
     if (isCompleted) {
       navigate(`/interviews/${interview.id}/report`)
       return
     }
     setConfirmEnd(false)
-    endInterview(interview.id)
-    setConfirmEnd(false)
     setGenerating(true)
+    const ok = await endInterview(interview.id)
+    if (!ok) {
+      setGenerating(false)
+      return
+    }
+    navigate(`/interviews/${interview.id}/report`)
   }
 
-  const submit = () => {
+  const submit = async () => {
     const text = input.trim()
     if (!text || pending || isCompleted) return
     setInput('')
     setOptimistic(text)
     setPending(true)
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
-    setTimeout(() => {
-      setOptimistic(null)
-      setPending(false)
-      sendAnswer(interview.id, text)
-    }, 1250)
+    await sendAnswer(interview.id, text)
+    setOptimistic(null)
+    setPending(false)
   }
 
   const currentTopic = interview.currentQuestion?.topic

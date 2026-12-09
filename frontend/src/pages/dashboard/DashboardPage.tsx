@@ -27,7 +27,7 @@ import { cn, formatShortDate, scoreTone } from '@/lib/utils'
 export function DashboardPage() {
   const { user, interviews, resumes } = useApp()
   const completed = interviews
-    .filter((interview) => interview.status === 'completed' && interview.report)
+    .filter((interview) => interview.status === 'completed')
     .sort(
       (a, b) =>
         new Date(b.finishedAt ?? b.startedAt).getTime() -
@@ -44,6 +44,7 @@ export function DashboardPage() {
   const best = scores.length ? Math.max(...scores) : 0
   const bestInterview = completed.find((i) => (i.overallScore ?? 0) === best)
   const latestReport = completed[0]?.report
+  const hasHistory = completed.length > 0
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'
   const firstName = user.name ? user.name.split(' ')[0] : 'candidato'
@@ -91,7 +92,7 @@ export function DashboardPage() {
               <span className="text-gradient">Vamos treinar?</span>
             </h1>
             <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-muted">
-              {latestReport
+              {hasHistory
                 ? `Sua última entrevista rendeu ${last} pontos. ${delta >= 0 ? 'Você está evoluindo' : 'Vamos revisar os pontos de melhoria'} — a IA já está pronta para o próximo desafio.`
                 : 'Envie seu currículo e faça sua primeira entrevista simulada para receber um diagnóstico personalizado.'}
             </p>

@@ -38,24 +38,22 @@ export function ResumesPage() {
   const [uploading, setUploading] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
 
-  const handleFiles = (files: FileList | null) => {
+  const handleFiles = async (files: FileList | null) => {
     const file = files?.[0]
     if (!file) return
-    const result = addResume(file)
+    setUploading(file.name)
+    toast({
+      title: 'Enviando currículo',
+      description: 'Estamos extraindo o texto e analisando com IA.',
+      tone: 'info',
+    })
+    const result = await addResume(file)
+    setUploading(null)
     if (!result.ok) {
       toast({ title: 'Não foi possível enviar', description: result.error, tone: 'error' })
       return
     }
-    setUploading(file.name)
-    toast({
-      title: 'Currículo enviado',
-      description: 'Estamos extraindo o texto e analisando com IA.',
-      tone: 'info',
-    })
-    setTimeout(() => {
-      setUploading(null)
-      navigate(`/resumes/${result.id}`)
-    }, 700)
+    if (result.id) navigate(`/resumes/${result.id}`)
   }
 
   const primary = resumes.find((resume) => resume.isPrimary) ?? resumes[0]
