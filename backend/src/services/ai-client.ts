@@ -133,6 +133,7 @@ export interface AiClient {
   analyzeResume(input: { buffer: Buffer; filename: string; userId: string }): Promise<ResumeAnalysis>
   startInterview(context: InterviewContext): Promise<AiStartResult>
   answerInterview(state: AiInterviewState, answer: string): Promise<AiAnswerResult>
+  speakQuestion(text: string): Promise<Buffer>
   buildReport(input: {
     context: InterviewContext
     evaluations: AnswerEvaluation[]
@@ -182,6 +183,40 @@ export function createAiClient(config: AppConfig): AiClient {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     })
+  }
+
+  async function requestBinary(path: string, init: RequestInit): Promise<Buffer> {
+    let response: Response
+    try {
+      response = await fetch(`${config.aiServiceUrl}${path}`, {
+        ...init,
+        signal: AbortSignal.timeout(config.aiTimeoutMs),
+        headers: {
+          'x-internal-secret': config.aiInternalSecret,
+          ...(init.headers ?? {}),
+        },
+      })
+    } catch (error) {
+      throw serviceUnavailable(
+        'O serviço de IA está indisponível no momento. Tente novamente em instantes.',
+        'AI_UNAVAILABLE',
+        { cause: (error as Error).message },
+      )
+    }
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+      throw serviceUnavailable('Não foi possível gerar o áudio da pergunta.', 'AI_TTS_ERROR', {
+        status: response.status,
+        detail: detail.slice(0, 800),
+      })
+    }
+
+    try {
+      return Buffer.from(await response.arrayBuffer())
+    } catch {
+      throw serviceUnavailable('Resposta de áudio inválida do serviço de IA.', 'AI_INVALID_RESPONSE')
+    }
   }
 
   function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -246,6 +281,14 @@ export function createAiClient(config: AppConfig): AiClient {
         followUpsUsed: parsed.followUpsUsed,
         finished: parsed.finished,
       }
+    },
+
+    async speakQuestion(text) {
+      return requestBinary('/ai/speech', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text }),
+      })
     },
 
     async buildReport(input) {

@@ -3,7 +3,17 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Response,
+    UploadFile,
+)
 
 from .config import settings
 from .pdf import PdfExtractionError, extract_pdf_text
@@ -15,10 +25,12 @@ from .schemas import (
     InterviewContext,
     ReportRequest,
     ReportResponse,
+    SpeechRequest,
     StartResponse,
 )
 from .security import require_internal_secret
 from .services import analyze_resume, answer_interview, generate_report, start_interview
+from .speech import SpeechError, generate_speech
 
 logging.basicConfig(
     level=logging.INFO if settings.environment != "test" else logging.WARNING,
@@ -56,6 +68,7 @@ async def health() -> dict:
         "gemini": settings.gemini_enabled,
         "pinecone": settings.pinecone_enabled,
         "model": settings.gemini_model if settings.gemini_enabled else "fallback",
+        "tts": settings.gemini_tts_model if settings.gemini_enabled else "fallback",
     }
 
 
@@ -108,6 +121,24 @@ async def answer_interview_endpoint(request: AnswerRequest) -> AnswerResponse:
 @ai_router.post("/interviews/report", response_model=ReportResponse)
 async def report_endpoint(request: ReportRequest) -> ReportResponse:
     return await generate_report(request)
+
+
+@ai_router.post("/speech")
+async def speech_endpoint(request: SpeechRequest) -> Response:
+    try:
+        audio = await generate_speech(request.text, voice=request.voice)
+    except SpeechError as error:
+        logger.warning("Falha ao gerar áudio da pergunta: %s", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível gerar o áudio da pergunta.",
+        ) from error
+
+    return Response(
+        content=audio,
+        media_type="audio/wav",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 app.include_router(ai_router)

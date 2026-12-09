@@ -194,6 +194,22 @@ export function registerInterviewRoutes(app: FastifyInstance, deps: AppDeps): vo
     return { interview: mapInterview(row) }
   })
 
+  app.post('/interviews/:id/speech', { preHandler: guard }, async (request, reply) => {
+    const claims = requireUser(request)
+    const { id } = parseWith(idParamsSchema, request.params)
+    const row = await findInterview(deps.db, claims.sub, id)
+    if (!row) throw notFound('Entrevista não encontrada.')
+
+    const question = mapInterview(row).currentQuestion?.text
+    if (!question) throw conflict('Não há pergunta ativa nesta entrevista.', 'NO_ACTIVE_QUESTION')
+
+    const audio = await deps.ai.speakQuestion(question)
+    return reply
+      .header('Cache-Control', 'private, max-age=3600')
+      .type('audio/wav')
+      .send(audio)
+  })
+
   app.post('/interviews/:id/answers', { preHandler: guard }, async (request, reply) => {
     const claims = requireUser(request)
     const { id } = parseWith(idParamsSchema, request.params)

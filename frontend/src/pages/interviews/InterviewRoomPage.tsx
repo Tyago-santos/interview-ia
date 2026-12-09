@@ -5,14 +5,20 @@ import {
   Clock,
   FileText,
   Flag,
+  Info,
+  Keyboard,
   Loader2,
   Lock,
+  Mic,
+  MicOff,
   Send,
   Sparkles,
   Square,
   Target,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
@@ -23,6 +29,14 @@ import { Progress } from '@/components/ui/Progress'
 import { ConfirmDialog } from '@/components/ui/Modal'
 import { INTERVIEWER } from '@/lib/interview-engine'
 import { areaLabel, levelLabel, typeLabel } from '@/lib/constants'
+import {
+  getSpeechMode,
+  saveSpeechMode,
+  useQuestionAudio,
+  useSpeechRecognition,
+  useSpeechSynthesis,
+} from '@/lib/speech'
+import type { SpeechMode } from '@/lib/speech'
 import { useApp } from '@/store/AppContext'
 import { cn, formatDuration, formatShortDate, scoreTone } from '@/lib/utils'
 
@@ -55,6 +69,43 @@ export function InterviewRoomPage() {
   const answered = interview?.evaluations.length ?? 0
   const currentNumber = Math.min((interview?.currentIndex ?? 0) + 1, total)
   const resume = resumes.find((item) => item.id === interview?.resumeId)
+  const [mode, setMode] = useState<SpeechMode>(() => getSpeechMode())
+  const spokenQuestionRef = useRef<string | null>(null)
+
+  const appendTranscript = useCallback((text: string) => {
+    setInput((previous) => {
+      const current = previous.trim()
+      return current ? `${current} ${text}` : text
+    })
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }, [])
+
+  const speech = useSpeechSynthesis('pt-BR')
+  const recognition = useSpeechRecognition({ onTranscript: appendTranscript })
+  const fallbackSpeech = useCallback(
+    (text: string) => {
+      if (!speech.supported) return false
+      speech.speak(text)
+      return true
+    },
+    [speech.supported, speech.speak],
+  )
+  const questionAudio = useQuestionAudio({ interviewId: interview?.id, fallback: fallbackSpeech })
+
+  useEffect(() => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    textarea.style.height = 'auto'
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 140)}px`
+  }, [input])
+
+  useEffect(() => {
+    if (mode !== 'voice' || isCompleted || pending) return
+    const question = interview?.currentQuestion?.text
+    if (!question || spokenQuestionRef.current === question) return
+    spokenQuestionRef.current = question
+    void questionAudio.speak(question)
+  }, [isCompleted, interview?.currentQuestion?.text, mode, pending, questionAudio.speak])
 
   useEffect(() => {
     if (!interview || interview.status !== 'in_progress') return
@@ -105,6 +156,44 @@ export function InterviewRoomPage() {
     )
   }
 
+  const changeMode = (next: SpeechMode) => {
+    if (next === mode) return
+    setMode(next)
+    saveSpeechMode(next)
+    if (next === 'text') {
+      recognition.abort()
+      recognition.clearError()
+      speech.cancel()
+      questionAudio.stop()
+      return
+    }
+    const question = interview.currentQuestion?.text
+    if (question) {
+      spokenQuestionRef.current = question
+      void questionAudio.speak(question)
+    }
+  }
+
+  const toggleListening = () => {
+    if (!recognition.listening) {
+      speech.cancel()
+      questionAudio.stop()
+    }
+    recognition.toggle()
+  }
+
+  const sessionStatus = isCompleted
+    ? 'Sessão encerrada'
+    : pending
+      ? 'Analisando sua resposta…'
+      : questionAudio.loading
+        ? 'Preparando a voz da Ava…'
+        : questionAudio.speaking || speech.speaking
+          ? 'Ava está falando…'
+          : recognition.listening
+            ? 'Ouvindo sua resposta…'
+            : 'Online · pergunta ativa'
+
   const finish = async () => {
     if (isCompleted) {
       navigate(`/interviews/${interview.id}/report`)
@@ -123,6 +212,9 @@ export function InterviewRoomPage() {
   const submit = async () => {
     const text = input.trim()
     if (!text || pending || isCompleted) return
+    recognition.abort()
+    speech.cancel()
+    questionAudio.stop()
     setInput('')
     setOptimistic(text)
     setPending(true)
@@ -133,6 +225,7 @@ export function InterviewRoomPage() {
   }
 
   const currentTopic = interview.currentQuestion?.topic
+  const isQuestionSpeaking = questionAudio.speaking || speech.speaking
   const generationSteps = [
     'Consolidando suas respostas',
     'Cruzando evidências com o currículo',
@@ -223,7 +316,7 @@ export function InterviewRoomPage() {
                 </p>
                 <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
                   <span className={cn('size-1.5 rounded-full', isCompleted ? 'bg-muted' : 'bg-ok animate-pulse-soft')} />
-                  {isCompleted ? 'Sessão encerrada' : pending ? 'Analisando sua resposta…' : 'Online · pergunta ativa'}
+                  {sessionStatus}
                 </p>
               </div>
             </div>
@@ -283,26 +376,137 @@ export function InterviewRoomPage() {
               </div>
             ) : (
               <>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    className="inline-flex items-center rounded-lg border border-line bg-surface-2/60 p-0.5"
+                    role="group"
+                    aria-label="Modo de resposta"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => changeMode('voice')}
+                      aria-pressed={mode === 'voice'}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition',
+                        mode === 'voice' ? 'bg-brand/15 text-brand-soft' : 'text-muted hover:text-slate-300',
+                      )}
+                    >
+                      <Mic className="size-3.5" /> Voz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => changeMode('text')}
+                      aria-pressed={mode === 'text'}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition',
+                        mode === 'text' ? 'bg-brand/15 text-brand-soft' : 'text-muted hover:text-slate-300',
+                      )}
+                    >
+                      <Keyboard className="size-3.5" /> Texto
+                    </button>
+                  </div>
+                  {mode === 'voice' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isQuestionSpeaking) {
+                          questionAudio.stop()
+                          speech.cancel()
+                          return
+                        }
+                        const question = interview.currentQuestion?.text
+                        if (question) void questionAudio.speak(question)
+                      }}
+                      disabled={!interview.currentQuestion || pending || questionAudio.loading}
+                      className="flex items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-2.5 py-1.5 text-[10.5px] font-medium text-muted transition hover:border-brand/30 hover:text-slate-200 disabled:opacity-40"
+                    >
+                      {questionAudio.loading ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : isQuestionSpeaking ? (
+                        <VolumeX className="size-3.5" />
+                      ) : (
+                        <Volume2 className="size-3.5" />
+                      )}
+                      {questionAudio.loading
+                        ? 'Preparando…'
+                        : isQuestionSpeaking
+                          ? 'Parar leitura'
+                          : 'Ouvir pergunta'}
+                    </button>
+                  )}
+                </div>
+
+                {recognition.listening && (
+                  <div
+                    className="mb-2 flex items-center gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.06] px-3 py-2 text-[11px] text-rose-200"
+                    aria-live="polite"
+                  >
+                    <span className="relative flex size-2">
+                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-400/60" />
+                      <span className="relative inline-flex size-2 rounded-full bg-rose-400" />
+                    </span>
+                    Ouvindo… fale naturalmente. Clique no microfone para parar.
+                  </div>
+                )}
+
+                {recognition.error && (
+                  <div
+                    className="mb-2 flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 text-[10.5px] leading-relaxed text-amber-200"
+                    role="alert"
+                  >
+                    <Info className="mt-0.5 size-3.5 shrink-0" /> {recognition.error}
+                  </div>
+                )}
+
+                {questionAudio.error && (
+                  <div
+                    className="mb-2 flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 text-[10.5px] leading-relaxed text-amber-200"
+                    role="alert"
+                  >
+                    <Info className="mt-0.5 size-3.5 shrink-0" /> {questionAudio.error}
+                  </div>
+                )}
+
+                {mode === 'voice' && !recognition.supported && (
+                  <p className="mb-2 text-[10px] leading-relaxed text-muted">
+                    Ditado por voz indisponível neste navegador. Você pode ouvir as perguntas e responder por texto.
+                  </p>
+                )}
+
                 <div className="flex items-end gap-2 rounded-xl border border-line bg-surface-2/70 p-2 focus-within:border-brand/50">
                   <textarea
                     ref={textareaRef}
                     rows={1}
                     value={input}
                     disabled={pending}
-                    onChange={(event) => {
-                      setInput(event.target.value)
-                      event.target.style.height = 'auto'
-                      event.target.style.height = `${Math.min(event.target.scrollHeight, 140)}px`
-                    }}
+                    onChange={(event) => setInput(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' && !event.shiftKey) {
                         event.preventDefault()
                         submit()
                       }
                     }}
-                    placeholder="Escreva sua resposta com calma…"
+                    placeholder={mode === 'voice' ? 'Fale ou escreva sua resposta…' : 'Escreva sua resposta com calma…'}
                     className="max-h-[140px] min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[13px] leading-relaxed text-slate-100 placeholder:text-muted/50 outline-none disabled:opacity-60"
                   />
+                  {mode === 'voice' && (
+                    <button
+                      type="button"
+                      onClick={toggleListening}
+                      disabled={pending || !recognition.supported}
+                      aria-label={recognition.listening ? 'Parar de ouvir' : 'Responder falando'}
+                      aria-pressed={recognition.listening}
+                      title={recognition.supported ? undefined : 'Seu navegador não suporta ditado por voz'}
+                      className={cn(
+                        'flex size-9 shrink-0 items-center justify-center rounded-lg border transition disabled:opacity-40',
+                        recognition.listening
+                          ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                          : 'border-line bg-white/[0.03] text-muted hover:border-brand/40 hover:text-brand-soft',
+                      )}
+                    >
+                      {recognition.listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                    </button>
+                  )}
                   <button
                     onClick={submit}
                     disabled={pending || input.trim().length < 3}
@@ -314,7 +518,15 @@ export function InterviewRoomPage() {
                 </div>
                 <div className="mt-1.5 flex items-center justify-between px-1">
                   <p className="text-[10px] text-muted/60">
-                    <span className="kbd">Enter</span> envia · <span className="kbd">Shift + Enter</span> quebra linha
+                    {mode === 'voice' && recognition.supported ? (
+                      <>
+                        Clique no microfone para falar · <span className="kbd">Enter</span> envia
+                      </>
+                    ) : (
+                      <>
+                        <span className="kbd">Enter</span> envia · <span className="kbd">Shift + Enter</span> quebra linha
+                      </>
+                    )}
                   </p>
                   <p className="text-[10px] text-muted/50">{input.length} caracteres</p>
                 </div>

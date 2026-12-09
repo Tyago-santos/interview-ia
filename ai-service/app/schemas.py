@@ -177,6 +177,11 @@ class ReportResponse(ApiModel):
     report: InterviewReport
 
 
+class SpeechRequest(ApiModel):
+    text: str = Field(min_length=1, max_length=1200)
+    voice: str | None = None
+
+
 class EvaluationNarrative(ApiModel):
     score: int = Field(ge=0, le=100)
     strengths: list[str] = Field(default_factory=list)

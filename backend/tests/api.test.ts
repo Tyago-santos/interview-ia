@@ -304,6 +304,42 @@ test('entrevista completa: início, follow-up, respostas, relatório e dashboard
   assert.equal(summary.inProgress, null)
 })
 
+test('áudio da pergunta atual retorna WAV e respeita o dono da entrevista', async () => {
+  const user = await registerUser(ctx.app)
+
+  const created = await ctx.app.inject({
+    method: 'POST',
+    url: '/interviews',
+    headers: auth(user.cookie),
+    payload: { area: 'backend', level: 'mid', type: 'technical', duration: 20 },
+  })
+  assert.equal(created.statusCode, 201)
+  const interview = created.json().interview
+
+  const audio = await ctx.app.inject({
+    method: 'POST',
+    url: `/interviews/${interview.id}/speech`,
+    headers: auth(user.cookie),
+  })
+  assert.equal(audio.statusCode, 200, audio.body)
+  assert.equal(audio.headers['content-type'], 'audio/wav')
+  assert.equal(audio.rawPayload.subarray(0, 4).toString(), 'RIFF')
+
+  const anonymous = await ctx.app.inject({
+    method: 'POST',
+    url: `/interviews/${interview.id}/speech`,
+  })
+  assert.equal(anonymous.statusCode, 401)
+
+  const other = await registerUser(ctx.app)
+  const hidden = await ctx.app.inject({
+    method: 'POST',
+    url: `/interviews/${interview.id}/speech`,
+    headers: auth(other.cookie),
+  })
+  assert.equal(hidden.statusCode, 404)
+})
+
 test('follow-up adaptativo quando a resposta é curta', async () => {
   const user = await registerUser(ctx.app)
 

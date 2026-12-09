@@ -10,6 +10,9 @@ class Settings:
     gemini_model: str
     gemini_base_url: str
     gemini_embedding_model: str
+    gemini_tts_model: str
+    gemini_tts_voice: str
+    gemini_tts_style: str
     embedding_dimension: int
     pinecone_api_key: str | None
     pinecone_host: str | None
@@ -36,6 +39,9 @@ class Settings:
                 "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"
             ).rstrip("/"),
             gemini_embedding_model=os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
+            gemini_tts_model=os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-lite-tts"),
+            gemini_tts_voice=os.getenv("GEMINI_TTS_VOICE", "Kore"),
+            gemini_tts_style=os.getenv("GEMINI_TTS_STYLE", "friendly, natural, clear"),
             embedding_dimension=int(os.getenv("EMBEDDING_DIMENSION", "768")),
             pinecone_api_key=os.getenv("PINECONE_API_KEY") or None,
             pinecone_host=(os.getenv("PINECONE_HOST") or "").rstrip("/") or None,

@@ -139,6 +139,14 @@ export class FakeAi implements AiClient {
     }
   }
 
+  async speakQuestion(): Promise<Buffer> {
+    // WAV mínimo (44 bytes, PCM 24 kHz mono) usado para validar a rota de áudio.
+    return Buffer.from(
+      '524946462400000057415645666d74201000000001000100c05d000080bb0000020010006461746100000000',
+      'hex',
+    )
+  }
+
   async buildReport(input: {
     context: InterviewContext
     evaluations: AnswerEvaluation[]

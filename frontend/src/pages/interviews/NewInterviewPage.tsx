@@ -8,9 +8,11 @@ import {
   Check,
   Clock,
   FileText,
+  Keyboard,
   Layers,
   Lightbulb,
   Loader2,
+  Mic,
   MonitorSmartphone,
   Server,
   Shapes,
@@ -36,6 +38,8 @@ import {
   levelLabel,
   typeLabel,
 } from '@/lib/constants'
+import { getSpeechMode, saveSpeechMode } from '@/lib/speech'
+import type { SpeechMode } from '@/lib/speech'
 import type { AreaKey, Duration, InterviewConfig, InterviewType, LevelKey } from '@/types'
 import { cn } from '@/lib/utils'
 
@@ -60,6 +64,7 @@ export function NewInterviewPage() {
 
   const [step, setStep] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [speechMode, setSpeechModeState] = useState<SpeechMode>(() => getSpeechMode())
   const [config, setConfig] = useState<InterviewConfig>({
     area: 'fullstack',
     level: 'junior',
@@ -71,6 +76,10 @@ export function NewInterviewPage() {
   })
 
   const patch = (value: Partial<InterviewConfig>) => setConfig((prev) => ({ ...prev, ...value }))
+  const chooseSpeechMode = (next: SpeechMode) => {
+    setSpeechModeState(next)
+    saveSpeechMode(next)
+  }
   const totalQuestions = QUESTIONS_BY_DURATION[config.duration]
   const selectedResume = resumes.find((resume) => resume.id === config.resumeId)
 
@@ -283,6 +292,46 @@ export function NewInterviewPage() {
                   })}
                 </div>
 
+                <p className="mb-2.5 mt-6 text-[12px] font-medium text-slate-300">Como você quer responder?</p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {[
+                    {
+                      key: 'voice' as const,
+                      icon: Mic,
+                      label: 'Voz',
+                      hint: 'A Ava fala as perguntas e você responde falando. Também pode digitar.',
+                    },
+                    {
+                      key: 'text' as const,
+                      icon: Keyboard,
+                      label: 'Texto',
+                      hint: 'Você lê as perguntas e escreve as respostas.',
+                    },
+                  ].map((option) => {
+                    const Icon = option.icon
+                    const active = speechMode === option.key
+                    return (
+                      <button
+                        key={option.key}
+                        onClick={() => chooseSpeechMode(option.key)}
+                        className={cn(
+                          'rounded-xl border p-4 text-left transition',
+                          active
+                            ? 'border-brand/50 bg-brand/[0.09]'
+                            : 'border-line bg-white/[0.02] hover:border-line-strong hover:bg-white/[0.04]',
+                        )}
+                      >
+                        <Icon className={cn('size-4', active ? 'text-brand-soft' : 'text-muted/50')} />
+                        <p className="mt-2.5 text-[13px] font-medium text-slate-100">{option.label}</p>
+                        <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted">{option.hint}</p>
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="mt-2 text-[10px] text-muted/60">
+                  Você pode trocar entre voz e texto a qualquer momento durante a entrevista.
+                </p>
+
                 <div className="mt-5 flex gap-2.5 rounded-xl border border-accent/20 bg-accent/[0.05] p-3.5">
                   <Lightbulb className="mt-0.5 size-4 shrink-0 text-cyan-300" />
                   <p className="text-[11.5px] leading-relaxed text-slate-300/80">
@@ -397,6 +446,11 @@ export function NewInterviewPage() {
               <SummaryRow label="Área" value={areaLabel(config.area)} onClick={() => setStep(0)} />
               <SummaryRow label="Nível" value={levelLabel(config.level)} onClick={() => setStep(1)} />
               <SummaryRow label="Formato" value={typeLabel(config.type)} onClick={() => setStep(2)} />
+              <SummaryRow
+                label="Resposta"
+                value={speechMode === 'voice' ? 'Voz' : 'Texto'}
+                onClick={() => setStep(2)}
+              />
               <SummaryRow label="Duração" value={`${config.duration} minutos`} onClick={() => setStep(2)} />
               <SummaryRow
                 label="Vaga"

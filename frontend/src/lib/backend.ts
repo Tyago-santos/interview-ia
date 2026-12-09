@@ -203,6 +203,10 @@ export const backend = {
     return api.post<AnswerResponse>(`/interviews/${id}/answers`, { text }, { timeoutMs: 180_000 })
   },
 
+  async speakQuestion(id: string): Promise<Blob> {
+    return api.postBlob(`/interviews/${id}/speech`, { timeoutMs: 60_000 })
+  },
+
   async finishInterview(id: string): Promise<Interview> {
     const { interview } = await api.post<InterviewResponse>(
       `/interviews/${id}/finish`,

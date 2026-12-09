@@ -93,6 +93,36 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     request<T>(API_URL, path, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
   delete: <T>(path: string) => request<T>(API_URL, path, { method: 'DELETE' }),
+  postBlob: async (path: string, options?: { timeoutMs?: number }): Promise<Blob> => {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), options?.timeoutMs ?? 60_000)
+    try {
+      const response = await fetch(`${API_URL}${path}`, {
+        method: 'POST',
+        credentials: 'include',
+        signal: controller.signal,
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      })
+      if (!response.ok) {
+        let details: unknown
+        try {
+          details = await response.json()
+        } catch {
+          details = await response.text().catch(() => undefined)
+        }
+        throw new ApiError('Não foi possível gerar o áudio da pergunta.', response.status, details)
+      }
+      return await response.blob()
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+      if ((error as Error).name === 'AbortError') {
+        throw new ApiError('A geração do áudio demorou demais. Tente novamente.', 408)
+      }
+      throw new ApiError('Falha de conexão com o servidor.', 0, error)
+    } finally {
+      clearTimeout(timeout)
+    }
+  },
   upload: async <T>(path: string, formData: FormData, timeoutMs = 30_000) => {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), timeoutMs)
