@@ -135,24 +135,12 @@ async def analyze_resume(
 
     data = await generate_json(
         ANALYSIS_PROMPT.format(filename=filename, text=text[:45_000]),
-        temperature=0.2,
+        temperature=0.1,
         max_output_tokens=4096,
     )
     if data:
         try:
-            data.setdefault("summary", heuristic.summary)
-            data.setdefault("objective", heuristic.objective)
             analysis = ResumeAnalysis.model_validate(data)
-            analysis = analysis.model_copy(
-                update={
-                    "skills": unique([*analysis.skills, *heuristic.skills])[:20],
-                    "soft_skills": unique([*analysis.soft_skills, *heuristic.soft_skills])[:10],
-                    "experiences": analysis.experiences or heuristic.experiences,
-                    "education": analysis.education or heuristic.education,
-                    "certifications": unique([*analysis.certifications, *heuristic.certifications])[:8],
-                    "gaps": analysis.gaps or heuristic.gaps,
-                }
-            )
             return AnalyzeResponse(analysis=analysis)
         except Exception as error:  # noqa: BLE001 - qualquer falha cai no fallback
             logger.warning("Análise do Gemini inválida; usando heurística: %s", error)
