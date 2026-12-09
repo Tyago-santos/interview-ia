@@ -51,7 +51,8 @@ async function request<T>(
       credentials: 'include',
       signal: controller.signal,
       headers: {
-        'Content-Type': 'application/json',
+        // Só envia Content-Type quando há body; Fastify rejeita JSON vazio.
+        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(options.headers ?? {}),
       },
